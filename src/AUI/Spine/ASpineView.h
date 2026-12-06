@@ -2,7 +2,6 @@
 
 #include <spine/spine.h>
 #include <AUI/View/AView.h>
-#include <AUI/Util/APimpl.h>
 #include "SkeletonRenderer.h"
 
 class ASpineView : public AView {
@@ -73,7 +72,5 @@ private:
     spine::AnimationState mAnimationState;
     AOptional<spine::SkeletonRenderer> mSkeletonRenderer;
     bool mUsePma = false;
-    struct Impl;
-    aui::fast_pimpl<Impl, 128> mImpl;
     std::chrono::high_resolution_clock::time_point mStartTime = std::chrono::high_resolution_clock::now();
 };
