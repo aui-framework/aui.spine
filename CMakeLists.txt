@@ -7,7 +7,7 @@ project(aui.spine
 option(BUILD_SHARED_LIBS "Build shared libs" OFF)
 option(AUI_SPINE_EXAMPLES "Build examples for aui.spine" OFF)
 option(SPINE_SET_COMPILER_FLAGS "Set compiler flags" OFF) # -fno-rtti breaks linking
-set(AUI_VERSION 585095a88ca55defa785b08911637adedb818f56)
+set(AUI_VERSION 29960e3a034d214398525b6501f4f374b4c498d2)
 set(AUI_SPINE_VERSION "f5754dcc4070463caaf7339e2feb3ca22e3cd861" # 3.8
         CACHE STRING "Spine version used in aui.spine")
 
@@ -26,10 +26,6 @@ auib_import(spine https://github.com/aui-framework/spine-runtimes
 # Create the executable. This function automatically links all sources from the src/ folder,
 # creates CMake target and places the resulting executable to bin/ folder.
 aui_module(${PROJECT_NAME} EXPORT spine)
-
-# Compile auisl shaders.
-auisl_shader(${PROJECT_NAME} spine.vsh)
-auisl_shader(${PROJECT_NAME} spine.fsh)
 
 # Link required libs
 aui_link(${PROJECT_NAME} PUBLIC aui::core aui::views spine::spine-cpp)
