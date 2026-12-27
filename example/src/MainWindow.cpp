@@ -103,18 +103,19 @@ void MainWindow::loadFile(const APath& path) {
                 Label { "setAnimation" },
             AUI_DECLARATIVE_FOR(i, animations, AVerticalLayout) {
                     auto a = const_cast<spine::Animation*>(i);
-                    return Button { a->getName().buffer() }.clicked(this, [=] {
-                        spineView->animationState().setAnimation(0, a, true);
-                    });
+                    return Button {
+                      .content = Label { a->getName().buffer() },
+                      .onClick = [spineView, a] { spineView->animationState().setAnimation(0, a, true); },
+                    };
                 },
               },
               GroupBox {
                 Label { "Mixing" },
                 Vertical {
-                  _new<ASlider>() AUI_LET {
-                          it->value() = 0.2f;
-                          connect(it->value(), [animationStateData](float v) { animationStateData->setDefaultMix(v); });
-                      },
+                  Slider {
+                    .value = 0.2f,
+                    .onValueChanged = [animationStateData](float v) { animationStateData->setDefaultMix(v); },
+                  },
                   Horizontal {
                     Label { "0.0" },
                     SpacerExpanding(),
@@ -122,14 +123,18 @@ void MainWindow::loadFile(const APath& path) {
                   },
                 },
               },
-              CheckBoxWrapper { Label { "PMA rendering" } } AUI_OVERRIDE_STYLE { Padding(8_dp) } AUI_LET { connect(it->checked(), AUI_SLOT(spineView)::setUsePma); },
+              CheckBox {
+                .checked = false,
+                .onCheckedChange = [spineView](bool v) { spineView->setUsePma(v); },
+                .content = Label { "PMA rendering" },
+              } AUI_OVERRIDE_STYLE { Padding(8_dp) },
               GroupBox {
                 Label { "Background" },
                 RadioGroup {
-                  RadioButton { "white" },
-                  RadioButton { "black" },
-                  RadioButton { "art" },
-                  RadioButton { "colorful" },
+                  RadioButton { .checked = false, .content = Label { "white" } },
+                  RadioButton { .checked = false, .content = Label { "black" } },
+                  RadioButton { .checked = false, .content = Label { "art" } },
+                  RadioButton { .checked = false, .content = Label { "colorful" } },
                 } AUI_LET {
                         it->selectionId() = 0;
                         connect(it->selectionId(), [backgroundLayer](int i) {
