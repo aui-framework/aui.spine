@@ -2,14 +2,12 @@
 
 #include <AUI/Platform/AWindow.h>
 #include <AUI/Render/ACanvas.hpp>
-#include <AUI/Render/ARender/IRendererBackend.h>
-#include <AUI/Render/ARender/GL/gl.h>
-#include <AUI/Render/ARender/GL/State.h>
-#include <AUI/Render/ARender/GL/Program.h>
-#include <AUI/Render/ARender/GL/Texture2D.h>
-#include <AUI/Render/ARender/GL/Vao.h>
-#include <AUI/Render/ARender/GL/Vbo.h>
-#include <AUI/Render/ARender/GL/ShaderUniforms.h>
+// GL-обёртки AUI (aui.views ARender/GL: gl::Program, gl::Texture2D, gl::State) удалены на
+// aui-framework/aui@8c0e4658. Ниже — локальные минимумы GlProgram/GlTexture2D, повторяющие
+// поведение старых классов (тот же #version-префикс, атрибуты 0–3 через glBindAttribLocation),
+// и прямые glad-вызовы вместо passthrough-обёрток gl::State.
+#include <AUI/GL/gl.h>
+#include <AUI/GL/Loader.h>
 
 ASpineView::TextureLoader ASpineView::TEXTURE_LOADER{};
 
@@ -76,11 +74,170 @@ void main() {
 }
 )";
 
-const gl::Program::Uniform UNIFORM_ALBEDO("albedo");
-const gl::Program::Uniform UNIFORM_PREMULTIPLIED("premultiplied");
+// Локальный минимум вместо удалённого gl::Program: тот же #version-префикс (330 core / 300 es)
+// и порядок вызовов (loadBoth → bindAttribute → compile), uniform'ы — без кэша значений
+// (старый gl::Program кэшировал по id Uniform; spine рисует немного батчей, некритично).
+class GlProgram {
+public:
+    GlProgram() { mProgram = glCreateProgram(); }
+    ~GlProgram() {
+        if (mProgram == 0) {
+            return;
+        }
+        glDetachShader(mProgram, mVertex);
+        glDetachShader(mProgram, mFragment);
+        glDeleteShader(mVertex);
+        glDeleteShader(mFragment);
+        glDeleteProgram(mProgram);
+    }
+    GlProgram(const GlProgram&) = delete;
+    GlProgram& operator=(const GlProgram&) = delete;
 
-gl::Program& shader() {
-    static AOptional<gl::Program> program;
+    void loadBoth(std::string_view vertex, std::string_view fragment) {
+        mVertex = loadShader(vertex, GL_VERTEX_SHADER);
+        mFragment = loadShader(fragment, GL_FRAGMENT_SHADER);
+    }
+
+    void bindAttribute(GLuint index, const char* name) { glBindAttribLocation(mProgram, index, name); }
+
+    void compile() {
+        glAttachShader(mProgram, mVertex);
+        glAttachShader(mProgram, mFragment);
+        glLinkProgram(mProgram);
+
+        GLint success;
+        glGetProgramiv(mProgram, GL_LINK_STATUS, &success);
+        if (!success) {
+            char buf[8192];
+            GLsizei len;
+            glGetProgramInfoLog(mProgram, sizeof(buf), &len, buf);
+            if (len) {
+                ALogger::warn("OpenGL") << "Shader program link message: " << buf;
+            }
+            throw AException("Failed to link shader program");
+        }
+    }
+
+    void label(const char* name) {
+        if (!glObjectLabel) {
+            return;
+        }
+        glObjectLabel(GL_PROGRAM, mProgram, -1, name);
+        std::string s(name);
+        glObjectLabel(GL_SHADER, mVertex, -1, (s + "/Vertex").c_str());
+        glObjectLabel(GL_SHADER, mFragment, -1, (s + "/Fragment").c_str());
+    }
+
+    void use() const { glUseProgram(mProgram); }
+
+    void set(const char* name, int value) const {
+        auto loc = glGetUniformLocation(mProgram, name);
+        if (loc >= 0) {
+            glUniform1i(loc, value);
+        }
+    }
+
+    void set(const char* name, const glm::mat4& value) const {
+        auto loc = glGetUniformLocation(mProgram, name);
+        if (loc >= 0) {
+            glUniformMatrix4fv(loc, 1, GL_FALSE, &value[0][0]);
+        }
+    }
+
+private:
+    static GLuint loadShader(std::string_view code, GLenum type) {
+        // префикс версии — как у старого gl::Program::load
+        std::string prefix;
+        if (gl::isES()) {
+            prefix = "#version 300 es\n";
+        } else {
+            prefix = "#version 330 core\n";
+        }
+        prefix += "precision highp float;\nprecision highp int;\n";
+
+        const char* codeData[2] { prefix.data(), code.data() };
+        const GLint codeLen[2] { GLint(prefix.size()), GLint(code.size()) };
+
+        GLuint shader = glCreateShader(type);
+        glShaderSource(shader, 2, codeData, codeLen);
+        glCompileShader(shader);
+
+        GLint success;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+        if (!success) {
+            char buf[8192];
+            GLsizei len;
+            glGetShaderInfoLog(shader, sizeof(buf), &len, buf);
+            if (len) {
+                ALogger::warn("OpenGL") << "Shader compile message: " << buf;
+            }
+            throw AException("Failed to compile shader");
+        }
+        return shader;
+    }
+
+    GLuint mProgram = 0;
+    GLuint mVertex = 0;
+    GLuint mFragment = 0;
+};
+
+// Локальный минимум вместо удалённого gl::Texture2D: как старый tex2D(AImageView) —
+// bind + glTexImage2D с распознаванием формата (упрощённая копия TextureFormatRecognition).
+class GlTexture2D {
+public:
+    GlTexture2D() { glGenTextures(1, &mHandle); }
+    ~GlTexture2D() {
+        if (mHandle == 0) {
+            return;
+        }
+        glDeleteTextures(1, &mHandle);
+    }
+    GlTexture2D(const GlTexture2D&) = delete;
+    GlTexture2D& operator=(const GlTexture2D&) = delete;
+
+    void tex2D(AImageView image) {
+        bind();
+        GLint internalformat = GL_RGBA8;
+        GLenum format = GL_RGBA;
+        GLenum type = GL_UNSIGNED_BYTE;
+        switch (image.format()) {
+            case APixelFormat::R8G8B8_UNORM:
+                internalformat = GL_RGB8;
+                format = GL_RGB;
+                break;
+            case APixelFormat::R8G8B8A8_UNORM:
+                break;
+            case APixelFormat::B8G8R8A8_UNORM:
+#if defined(GL_BGRA_EXT) && !defined(GL_BGRA)
+                format = GL_BGRA_EXT;
+#elif defined(GL_BGRA)
+                format = GL_BGRA;
+#endif
+                break;
+            default:
+                ALogger::warn("ASpineView") << "Unhandled format: " << static_cast<int>(image.format())
+                                            << " (defaulting to RGBA8)";
+                break;
+        }
+        glTexImage2D(GL_TEXTURE_2D, 0, internalformat, image.width(), image.height(), 0, format, type,
+                     image.buffer().empty() ? nullptr : image.buffer().data());
+    }
+
+    void bind(uint8_t index = 0) {
+        glActiveTexture(GL_TEXTURE0 + index);
+        glBindTexture(GL_TEXTURE_2D, mHandle);
+    }
+
+private:
+    GLuint mHandle = 0;
+};
+
+constexpr const char* UNIFORM_ALBEDO = "albedo";
+constexpr const char* UNIFORM_PREMULTIPLIED = "premultiplied";
+constexpr const char* UNIFORM_TRANSFORM = "transform";   // бывший aui::ShaderUniforms::TRANSFORM
+
+GlProgram& shader() {
+    static AOptional<GlProgram> program;
     if (!program) {
         program.emplace();
         program->loadBoth(VERTEX_SHADER, FRAGMENT_SHADER);
@@ -95,7 +252,7 @@ gl::Program& shader() {
 }
 
 struct Batch {
-    gl::Texture2D* texture;
+    GlTexture2D* texture;
     spine::BlendMode blendMode;
     size_t firstIndex;
     size_t indexCount;
@@ -119,7 +276,7 @@ struct GlObjects {
         glGenVertexArrays(1, &vao);
         glGenBuffers(1, &vertexBuffer);
         glGenBuffers(1, &indexBuffer);
-        gl::State::bindVertexArray(vao);
+        glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
         glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*) offsetof(Vertex, pos));
@@ -130,7 +287,7 @@ struct GlObjects {
         glEnableVertexAttribArray(2);
         glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), (void*) offsetof(Vertex, darkColor));
         glEnableVertexAttribArray(3);
-        gl::State::bindVertexArray(0);
+        glBindVertexArray(0);
     }
 };
 
@@ -139,11 +296,11 @@ void drawGeometry(const glm::mat4& transform, const Geometry& geometry, bool use
 
     auto& program = shader();
     program.use();
-    program.set(aui::ShaderUniforms::TRANSFORM, transform);
+    program.set(UNIFORM_TRANSFORM, transform);
     program.set(UNIFORM_ALBEDO, 0);
     program.set(UNIFORM_PREMULTIPLIED, usePma ? 1 : 0);
 
-    gl::State::bindVertexArray(objects.vao);
+    glBindVertexArray(objects.vao);
     glBindBuffer(GL_ARRAY_BUFFER, objects.vertexBuffer);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(geometry.vertices.size() * sizeof(Vertex)), geometry.vertices.data(),
                  GL_STREAM_DRAW);
@@ -159,12 +316,11 @@ void drawGeometry(const glm::mat4& transform, const Geometry& geometry, bool use
                        reinterpret_cast<const void*>(batch.firstIndex * sizeof(uint32_t)));
     }
 
-    // AUI doesn't know what we've touched; leave its state cache consistent.
-    gl::State::bindVertexArray(0);
-    gl::State::activeTexture(0);
-    gl::State::bindTexture(GL_TEXTURE_2D, 0);
-    gl::State::useProgram(0);
-    gl::Program::currentShader() = nullptr;
+    // AUI doesn't know what we've touched; leave its state consistent.
+    glBindVertexArray(0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUseProgram(0);
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 }
 
@@ -221,7 +377,7 @@ void ASpineView::render(ARenderContext ctx) {
             geometry.indices.push_back(baseVertex + command->indices[i]);
         }
         geometry.batches.push_back(Batch {
-          .texture = static_cast<gl::Texture2D*>(command->texture),
+          .texture = static_cast<GlTexture2D*>(command->texture),
           .blendMode = command->blendMode,
           .firstIndex = firstIndex,
           .indexCount = size_t(command->numIndices),
@@ -272,7 +428,7 @@ void ASpineView::TextureLoader::load(spine::AtlasPage &page, const spine::String
     if (!image) {
         throw AException("can't load spine texture atlas: {}"_format(path.buffer()));
     }
-    auto texture = new gl::Texture2D;
+    auto texture = new GlTexture2D;
     texture->tex2D(*image);
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, parseFilter(page.minFilter));
@@ -287,7 +443,7 @@ void ASpineView::TextureLoader::load(spine::AtlasPage &page, const spine::String
 }
 
 void ASpineView::TextureLoader::unload(void *texture) {
-    delete static_cast<gl::Texture2D*>(texture);
+    delete static_cast<GlTexture2D*>(texture);
 }
 
 spine::SpineExtension *spine::getDefaultExtension() {
