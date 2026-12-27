@@ -85,7 +85,7 @@ jobs:
         run: |
           cmake . -DAUI_APP_PACKAGING=INNOSETUP
           cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+          cpack . -C RelWithDebInfo -B artifacts
 
       - name: Pack Windows Portable
         if: runner.os == 'Windows'
@@ -93,7 +93,7 @@ jobs:
         run: |
           cmake . -DAUI_APP_PACKAGING=AUI_PORTABLE_ZIP
           cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+          cpack . -C RelWithDebInfo -B artifacts
 
       - name: Pack Linux Portable (ZIP)
         if: runner.os == 'Linux'
@@ -101,7 +101,7 @@ jobs:
         run: |
           cmake . -DAUI_APP_PACKAGING=AUI_PORTABLE_ZIP
           cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+          cpack . -C RelWithDebInfo -B artifacts
 
       - name: Pack Linux Portable (tar.gz)
         if: runner.os == 'Linux'
@@ -109,7 +109,7 @@ jobs:
         run: |
           cmake . -DAUI_APP_PACKAGING=AUI_PORTABLE_TGZ
           cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+          cpack . -C RelWithDebInfo -B artifacts
 
       - name: Upload
         uses: actions/upload-artifact@v4
