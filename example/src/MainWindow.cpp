@@ -103,18 +103,21 @@ void MainWindow::loadFile(const APath& path) {
                 Label { "setAnimation" },
             AUI_DECLARATIVE_FOR(i, animations, AVerticalLayout) {
                     auto a = const_cast<spine::Animation*>(i);
-                    return Button { a->getName().buffer() }.clicked(this, [=] {
-                        spineView->animationState().setAnimation(0, a, true);
-                    });
+                    // positionally, as the views example of AUI does: MSVC 14.29 fails with an internal compiler error
+                    // on the designated initializers here
+                    return Button {
+                      Label { a->getName().buffer() },
+                      [spineView, a] { spineView->animationState().setAnimation(0, a, true); },
+                    };
                 },
               },
               GroupBox {
                 Label { "Mixing" },
                 Vertical {
-                  _new<ASlider>() AUI_LET {
-                          it->value() = 0.2f;
-                          connect(it->value(), [animationStateData](float v) { animationStateData->setDefaultMix(v); });
-                      },
+                  Slider {
+                    0.2f,
+                    [animationStateData](float v) { animationStateData->setDefaultMix(v); },
+                  },
                   Horizontal {
                     Label { "0.0" },
                     SpacerExpanding(),
@@ -122,14 +125,18 @@ void MainWindow::loadFile(const APath& path) {
                   },
                 },
               },
-              CheckBoxWrapper { Label { "PMA rendering" } } AUI_OVERRIDE_STYLE { Padding(8_dp) } AUI_LET { connect(it->checked(), AUI_SLOT(spineView)::setUsePma); },
+              CheckBox {
+                false,
+                [spineView](bool v) { spineView->setUsePma(v); },
+                Label { "PMA rendering" },
+              } AUI_OVERRIDE_STYLE { Padding(8_dp) },
               GroupBox {
                 Label { "Background" },
                 RadioGroup {
-                  RadioButton { "white" },
-                  RadioButton { "black" },
-                  RadioButton { "art" },
-                  RadioButton { "colorful" },
+                  RadioButton { false, {}, Label { "white" } },
+                  RadioButton { false, {}, Label { "black" } },
+                  RadioButton { false, {}, Label { "art" } },
+                  RadioButton { false, {}, Label { "colorful" } },
                 } AUI_LET {
                         it->selectionId() = 0;
                         connect(it->selectionId(), [backgroundLayer](int i) {

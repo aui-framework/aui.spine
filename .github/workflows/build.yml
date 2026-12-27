@@ -24,7 +24,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2019, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            # the windows-2019 image is retired; MSVC 14.2 is installed as a toolset of the newer Visual Studio
+            additional_cmake_flags: -A x64 -DCMAKE_GENERATOR_TOOLSET=v142
 
     steps:
       - name: Fetch sources
@@ -52,8 +56,12 @@ jobs:
         if: runner.os == 'macos-latest'
         run: brew install ninja
 
+      - name: Install Windows dependencies
+        if: runner.os == 'Windows'
+        run: choco install innosetup
+
       - name: Configure CMake
-        run: cmake -G "${{ matrix.os=='windows-2019' && 'Visual Studio 16 2019' || 'Ninja' }}" -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=RelWithDebInfo ${{matrix.additional_cmake_flags}} -DAUI_INSTALL_RUNTIME_DEPENDENCIES=TRUE -DAUI_SPINE_EXAMPLES=TRUE
+        run: cmake -G "${{ runner.os=='Windows' && 'Visual Studio 18 2026' || 'Ninja' }}" -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=RelWithDebInfo ${{matrix.additional_cmake_flags}} -DAUI_INSTALL_RUNTIME_DEPENDENCIES=TRUE -DAUI_SPINE_EXAMPLES=TRUE
 
       - name: Build Project
         run: cmake --build ${{github.workspace}}/build --config RelWithDebInfo
@@ -77,7 +85,7 @@ jobs:
         run: |
           cmake . -DAUI_APP_PACKAGING=INNOSETUP
           cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+          cpack . -C RelWithDebInfo -B artifacts
 
       - name: Pack Windows Portable
         if: runner.os == 'Windows'
@@ -85,7 +93,7 @@ jobs:
         run: |
           cmake . -DAUI_APP_PACKAGING=AUI_PORTABLE_ZIP
           cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+          cpack . -C RelWithDebInfo -B artifacts
 
       - name: Pack Linux Portable (ZIP)
         if: runner.os == 'Linux'
@@ -93,7 +101,7 @@ jobs:
         run: |
           cmake . -DAUI_APP_PACKAGING=AUI_PORTABLE_ZIP
           cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+          cpack . -C RelWithDebInfo -B artifacts
 
       - name: Pack Linux Portable (tar.gz)
         if: runner.os == 'Linux'
@@ -101,7 +109,7 @@ jobs:
         run: |
           cmake . -DAUI_APP_PACKAGING=AUI_PORTABLE_TGZ
           cmake --build . --config RelWithDebInfo
-          cpack . -CRelWithDebInfo -B artifacts
+          cpack . -C RelWithDebInfo -B artifacts
 
       - name: Upload
         uses: actions/upload-artifact@v4
