@@ -103,9 +103,11 @@ void MainWindow::loadFile(const APath& path) {
                 Label { "setAnimation" },
             AUI_DECLARATIVE_FOR(i, animations, AVerticalLayout) {
                     auto a = const_cast<spine::Animation*>(i);
+                    // positionally, as the views example of AUI does: MSVC 14.29 fails with an internal compiler error
+                    // on the designated initializers here
                     return Button {
-                      .content = Label { a->getName().buffer() },
-                      .onClick = [spineView, a] { spineView->animationState().setAnimation(0, a, true); },
+                      Label { a->getName().buffer() },
+                      [spineView, a] { spineView->animationState().setAnimation(0, a, true); },
                     };
                 },
               },
@@ -113,8 +115,8 @@ void MainWindow::loadFile(const APath& path) {
                 Label { "Mixing" },
                 Vertical {
                   Slider {
-                    .value = 0.2f,
-                    .onValueChanged = [animationStateData](float v) { animationStateData->setDefaultMix(v); },
+                    0.2f,
+                    [animationStateData](float v) { animationStateData->setDefaultMix(v); },
                   },
                   Horizontal {
                     Label { "0.0" },
@@ -124,17 +126,17 @@ void MainWindow::loadFile(const APath& path) {
                 },
               },
               CheckBox {
-                .checked = false,
-                .onCheckedChange = [spineView](bool v) { spineView->setUsePma(v); },
-                .content = Label { "PMA rendering" },
+                false,
+                [spineView](bool v) { spineView->setUsePma(v); },
+                Label { "PMA rendering" },
               } AUI_OVERRIDE_STYLE { Padding(8_dp) },
               GroupBox {
                 Label { "Background" },
                 RadioGroup {
-                  RadioButton { .checked = false, .content = Label { "white" } },
-                  RadioButton { .checked = false, .content = Label { "black" } },
-                  RadioButton { .checked = false, .content = Label { "art" } },
-                  RadioButton { .checked = false, .content = Label { "colorful" } },
+                  RadioButton { false, {}, Label { "white" } },
+                  RadioButton { false, {}, Label { "black" } },
+                  RadioButton { false, {}, Label { "art" } },
+                  RadioButton { false, {}, Label { "colorful" } },
                 } AUI_LET {
                         it->selectionId() = 0;
                         connect(it->selectionId(), [backgroundLayer](int i) {
